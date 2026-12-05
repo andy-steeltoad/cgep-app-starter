@@ -2,79 +2,42 @@
 
 > Patient Intake API for "Acme Health". The deliberately-flawed workload your **CGE-P capstone** wraps with GRC controls.
 
-## What this is
+Code is a fork of the Capstone starter: https://github.com/GRCEngClub/cgep-app-starter
 
-A minimal AWS workload: VPC, Lambda, API Gateway, DynamoDB, S3. It ingests patient intake submissions over HTTPS. Think of it as a system you have just inherited from an engineering team and been asked to make audit-defensible.
 
-This repository ships **non-compliant on purpose**. Your job in the capstone is not to rewrite this app. Your job is to wrap it with the four CGE-P layers (Terraform GRC baseline, Rego policies, GitHub Actions evidence pipeline, OSCAL component) so the same workload becomes audit-defensible against HIPAA, SOC 2, and CMMC L2.
+## Validation
 
-## The deploy gate
+This PR shows validation passing and allowing a merge, with evidence uploaded to the evidence vault S3 bucket:
 
-If you cannot deploy this starter, you cannot pass the capstone. Real GRC engineers inherit working systems. Step zero is making the system run.
+**Passing Run**: [45701338813](https://github.com/andy-steeltoad/cgep-app-starter/actions/runs/45701338813)
 
-```bash
-git clone https://github.com/GRCEngClub/cgep-app-starter
-cd cgep-app-starter
+This PR shows the validation pipeline working and rejecting new infrastructure that doesn't pass the rego tests:
 
-# Confirm you're authenticated to the right account:
-make creds AWS_PROFILE=<your-sandbox-profile>
+**Failing Run**: [45698028094](https://github.com/andy-steeltoad/cgep-app-starter/actions/runs/45698028094)
 
-make deploy AWS_PROFILE=<your-sandbox-profile>
-make test    AWS_PROFILE=<your-sandbox-profile>
-```
+## Verification
 
-> **AWS SSO note:** if your profile is SSO-based, Terraform's AWS provider can fail to read it directly with `failed to find SSO session section`. The Makefile's `eval $(aws configure export-credentials)` pattern handles this. If you're running `terraform` commands by hand, do the same export first.
-
-Expected output of `make test`:
-
-```json
-{
-    "submission_id": "f1e3...",
-    "status": "received"
-}
-```
-
-When you're done exploring: `make destroy`.
-
-## What you build on top
-
-Fork the repo into your own `cgep-capstone` and add:
-
-1. **Layer 1 — GRC baseline (Terraform).** KMS keys, an S3 evidence vault with Object Lock, a CloudTrail trail. Bring this starter's data stores under your CMK.
-2. **Layer 2 — OPA policy suite (Rego).** Five or more policies that catch the named gaps in [GAPS.md](GAPS.md). Each policy maps to at least one control from the framework you choose.
-3. **Layer 3 — GitHub Actions pipeline.** Plan → Conftest gate → apply → Cosign sign → upload to vault.
-4. **Layer 4 — OSCAL component.** A `component-definition.json` describing how your governed system implements its controls.
-
-Full brief: `docs/labs/07_01_capstone_brief.md` in the course content repo.
-
-## Framework mapping is required
-
-Your capstone must declare a primary framework: **HIPAA Security Rule**, **SOC 2 Trust Services Criteria**, or **CMMC Level 2**. Every policy carries at least one control ID from your chosen framework. Your OSCAL component's `control-implementations` reference your framework's catalog.
-
-A starter mapping is in [FRAMEWORKS.md](FRAMEWORKS.md). It is not the only valid mapping. You're expected to defend yours.
-
-## Cost
-
-Roughly $0 if destroyed within an hour. Lambda + API Gateway + DynamoDB + S3 are all pay-per-use, and an empty deployment generates no traffic. CloudTrail (which you add) costs cents.
-
-## Layout
+The `verify-evidence.sh` script can be used to pull evidence from the vault, using a run id, and verify it is intact and has not been altered.
 
 ```
-cgep-app-starter/
-├── README.md            # this file
-├── WORKLOAD.md          # what the API does
-├── GAPS.md              # the named flaws your policies must catch
-├── FRAMEWORKS.md        # HIPAA / SOC 2 / CMMC mapping primer
-├── Makefile             # make deploy | test | destroy
-├── terraform/
-│   ├── main.tf
-│   ├── variables.tf
-│   ├── outputs.tf
-│   └── lambda/handler.py
-└── test/
-    └── intake.sh
+./scripts/verify-evidence.sh "45701338813-1" --vault "grc-evidence-vault-966e7172"
 ```
 
-## License
+Output will verify the evidence passes validation:
 
-MIT. Fork freely. Submissions remain learners' own work.
+```
+Verifying s3://grc-evidence-vault-966e7172/runs/45701338813-1/
+[0] Inventory
+  PASS  receipt.json (original version woLuWZbTFFGN8Pw5JDMkAK86l6mkntnT)
+[1] Integrity
+  PASS  bundle.tar.gz sha256 matches receipt (79b5b938f22f28d9307a6735524ce00d8b5dda9a6cfc4f0e3609636bd62bde98)
+  PASS  all 8 files match manifest.json
+[2] Authenticity
+  PASS  Cosign signature on bundle.tar.gz from ^https://github\.com/andy-steeltoad/cgep-app-starter/\.github/workflows/grc-gate\.yml@refs/(pull/[0-9]+/merge|heads/.+)$
+[3] Preservation
+  PASS  receipt.json: GOVERNANCE until 2026-12-25T21:07:50.656000+00:00
+  PASS  bundle.tar.gz: GOVERNANCE until 2026-12-25T21:07:48.596000+00:00
+  PASS  bundle.tar.gz.sigstore.json: GOVERNANCE until 2026-12-25T21:07:49.704000+00:00
+
+CHAIN INTACT for runs/45701338813-1 (0 warning(s))
+```
